@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ASA攻略メモ</title>
+  <link rel="manifest" href="manifest.json">
+  <style>
+    body { font-family: sans-serif; background: #121212; color: #eee; margin: 0; padding: 16px; }
+    h1 { font-size: 1.2rem; margin-top: 0; color: #4db6ac; }
+    .card { background: #1e1e1e; padding: 12px; border-radius: 8px; margin-bottom: 12px; border: 1px solid #333; }
+    input, textarea, select { width: 100%; box-sizing: border-box; background: #2c2c2c; color: #fff; border: 1px solid #444; border-radius: 6px; padding: 10px; margin-bottom: 8px; font-size: 1rem; }
+    button { background: #00897b; color: #fff; border: none; padding: 10px 16px; border-radius: 6px; font-size: 1rem; font-weight: bold; width: 100%; cursor: pointer; }
+    button.sub { background: #424242; margin-top: 6px; font-size: 0.85rem; }
+    .tag { display: inline-block; background: #004d40; color: #80cbc4; padding: 2px 8px; border-radius: 4px; font-size: 0.8rem; margin-bottom: 4px; }
+    .item-title { font-weight: bold; font-size: 1.05rem; margin: 4px 0; }
+    .item-body { font-size: 0.9rem; white-space: pre-wrap; color: #ccc; }
+    a { color: #4dd0e1; word-break: break-all; font-size: 0.85rem; }
+  </style>
+</head>
+<body>
+  <h1>🦖 ASA 自分用攻略データベース</h1>
+
+  <!-- 検索・絞り込み -->
+  <div class="card">
+    <input type="text" id="searchInput" placeholder="キーワード検索（恐竜名、ボス、アイテム...）" oninput="renderList()">
+    <select id="filterCat" onchange="renderList()">
+      <option value="">すべてのカテゴリ</option>
+    </select>
+  </div>
+
+  <!-- 新規追加フォーム -->
+  <div class="card">
+    <input type="text" id="catInput" list="catList" placeholder="カテゴリ（例: 恐竜, アイテム, ボス攻略）">
+    <datalist id="catList">
+      <option value="恐竜・テイム">
+      <option value="アイテム・資源">
+      <option value="ボス攻略">
+      <option value="座標・マップ">
+    </datalist>
+    <input type="text" id="titleInput" placeholder="タイトル（例: ワイバーンミルク保存）">
+    <textarea id="bodyInput" rows="4" placeholder="攻略メモ・場所・効果など"></textarea>
+    <input type="url" id="urlInput" placeholder="参考URL（共有時に自動入力）">
+    <button onclick="saveMemo()">保存する</button>
+  </div>
+
+  <!-- 一覧表示 -->
+  <div id="memoList"></div>
+
+  <!-- バックアップ用 -->
+  <div class="card">
+    <button class="sub" onclick="exportData()">データをJSONでコピー（バックアップ）</button>
+  </div>
+
+  <script>
+    // Service Worker登録（PWA化に必須）
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('sw.js');
+    }
+
+    // Android「共有」から受け取ったデータをフォームに自動セット
+    window.addEventListener('DOMContentLoaded', () => {
+      const params = new URLSearchParams(window.location.search);
+      const sharedTitle = params.get('title') || '';
+      const sharedText = params.get('text') || '';
+      const sharedUrl = params.get('url') || '';
+
+      if (sharedTitle) document.getElementById('titleInput').value = sharedTitle;
+      
+      // AndroidのChromeはURLをtextに入れて渡すことがあるため分離
+      const urlMatch = sharedText.match(/https?:\/\/[^\s]+/);
+      if (sharedUrl) {
+        document.getElementById('urlInput').value = sharedUrl;
+        document.getElementById('bodyInput').value = sharedText;
+      } else if (urlMatch) {
+        document.getElementById('urlInput').value = urlMatch[0];
+        document.getElementById('bodyInput').value = sharedText.replace(urlMatch[0], '').trim();
+      } else if (sharedText) {
+        document.getElementById('bodyInput').value = sharedText;
+      }
+
+      renderList();
+    });
+
+    function getMemos() {
+      return JSON.parse(localStorage.getItem('asa_memos') || '[]');
+    }
+
+    function saveMemo() {
+      const cat = document.getElementById('catInput').value.trim() || '未分類';
+      const title = document.getElementById('titleInput').value.trim();
+      const body = document.getElementById('bodyInput').value.trim();
+      const url = document.getElementById('urlInput').value.trim();
+
+      if (!title && !body) return alert('タイトルかメモを入力してください');
+
+      const memos = getMemos();
+      memos.unshift({ id: Date.now(), cat, title: title || '無題メモ', body, url });
+      localStorage.setItem('asa_memos', JSON.stringify(memos));
+
+      document.getElementById('titleInput').value = '';
+      document.getElementById('bodyInput').value = '';
+      document.getElementById('urlInput').value = '';
+      // URLパラメータをリセット
+      window.history.replaceState({}, document.title, window.location.pathname);
+      renderList();
+    }
+
+    function deleteMemo(id) {
+      if (!confirm('削除しますか？')) return;
+      const memos = getMemos().filter(m => m.id !== id);
+      localStorage.setItem('asa_memos', JSON.stringify(memos));
+      renderList();
+    }
+
+    function renderList() {
+      const memos = getMemos();
+      const q = document.getElementById('searchInput').value.toLowerCase();
+      const filterCat = document.getElementById('filterCat').value;
+
+      // カテゴリ選択肢を動的更新
+      const cats = [...new Set(memos.map(m => m.cat))];
+      const filterSelect = document.getElementById('filterCat');
+      const currentVal = filterSelect.value;
+      filterSelect.innerHTML = '<option value="">すべてのカテゴリ</option>' +
+        cats.map(c => `<option value="${c}">${c}</option>`).join('');
+      filterSelect.value = currentVal;
+
+      const listEl = document.getElementById('memoList');
+      listEl.innerHTML = memos
+        .filter(m => (!filterCat || m.cat === filterCat) &&
+          (m.title.toLowerCase().includes(q) || m.body.toLowerCase().includes(q) || m.cat.toLowerCase().includes(q)))
+        .map(m => `
+          <div class="card">
+            <span class="tag">${m.cat}</span>
+            <div class="item-title">${m.title}</div>
+            <div class="item-body">${m.body}</div>
+            ${m.url ? `<div style="margin-top:6px;"><a href="${m.url}" target="_blank">🔗 元ページを開く</a></div>` : ''}
+            <button class="sub" onclick="deleteMemo(${m.id})">削除</button>
+          </div>
+        `).join('');
+    }
+
+    function exportData() {
+      navigator.clipboard.writeText(localStorage.getItem('asa_memos') || '[]');
+      alert('全データをクリップボードにコピーしました！メモ帳などに貼り付けて保管できます。');
+    }
+  </script>
+</body>
+</html>
