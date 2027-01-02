@@ -146,6 +146,36 @@
       navigator.clipboard.writeText(localStorage.getItem('asa_memos') || '[]');
       alert('全データをクリップボードにコピーしました！メモ帳などに貼り付けて保管できます。');
     }
+        function importData() {
+      const raw = prompt('Gemini等で作成したJSON配列を貼り付けてください');
+      if (!raw) return;
+
+      try {
+        const incoming = JSON.parse(raw);
+        if (!Array.isArray(incoming)) {
+          return alert('配列形式（[...]）のJSONを指定してください');
+        }
+
+        const current = getMemos();
+        const baseId = Date.now();
+        const normalized = incoming
+          .filter(m => m && (m.title || m.body))
+          .map((m, idx) => ({
+            id: typeof m.id === 'number' && !current.some(c => c.id === m.id) ? m.id : baseId + idx,
+            cat: String(m.cat || '未分類').trim() || '未分類',
+            title: String(m.title || '無題メモ').trim(),
+            body: String(m.body || '').trim(),
+            url: /^https?:\/\//i.test(String(m.url || '').trim()) ? String(m.url).trim() : ''
+          }));
+
+        localStorage.setItem('asa_memos', JSON.stringify([...normalized, ...current]));
+        renderList();
+        alert(`${normalized.length}件のメモを追加しました。`);
+      } catch (e) {
+        alert('JSONの読み込みに失敗しました。形式を確認してください。');
+      }
+    }
+
   </script>
 </body>
 </html>
